@@ -15,7 +15,7 @@ harness with ground-truth cases.
 **v0 core engine. Not yet calibrated against real faces.**
 
 - ✅ Translation pipeline: landmarks → 35 facial ratios → calibrated
-  curves → 61 Elden Ring controls (36 mapped from photo, 25 defaulted
+  curves → 61 Elden Ring controls (37 mapped from photo, 24 defaulted
   with stated reasons — mostly depth/protrusion controls a frontal
   photo can't see).
 - ✅ Eval harness with headline score, per-slider MAE/RMSE, ±16/±32 hit
@@ -33,14 +33,15 @@ harness with ground-truth cases.
   against the game itself. Slider *direction* assumptions (e.g. which
   way Eye Slant moves) are flagged in the profile and need in-creator
   verification.
-- 🚧 No frontend yet. Planned: static page, MediaPipe Face Mesh
-  in-browser (photo never leaves the device), upload → slider list out.
-  Deployed via GitHub Pages, linked from the author's portfolio.
+- ✅ Frontend: static Vite page, MediaPipe Face Landmarker in-browser
+  (photo never leaves the device; only the WASM runtime + model load
+  from CDN on first use), drag-drop upload → grouped slider list with
+  copy/download. Deploys to GitHub Pages via Actions (see Deploy).
 
 ## Architecture
 
 ```
-photo ──(frontend, MediaPipe in-browser)──▶ 468 landmarks
+photo ──(web/, MediaPipe in-browser)──▶ 468 landmarks
 landmarks ──src/ratios.ts──▶ 35 normalized facial ratios
 ratios ──src/engine.ts + profile curves──▶ slider values + confidence
 ```
@@ -61,6 +62,11 @@ ratios ──src/engine.ts + profile curves──▶ slider values + confidence
   generator for known-geometry tests.
 - `data/` — seed eval cases, PlayableMe gallery slider sets
   (distribution sanity only), recorded baseline.
+- `web/` + `index.html` — frontend. `web/mediapipe.ts` implements the
+  core `LandmarkExtractor` interface with @mediapipe/tasks-vision;
+  `web/format.ts` is pure grouping/copy formatting (unit-tested);
+  `web/main.ts` is DOM wiring. Vite `base: './'` so the build works
+  under the Pages project subpath `/souls-slider/`.
 
 Each slider result carries value, confidence, mapped/defaulted status,
 the driving ratio, and whether the input clamped outside the calibrated
@@ -70,12 +76,41 @@ range. Defaulted sliders always say why.
 
 ```bash
 npm install
-npm test        # vitest, 24 tests
-npm run eval    # eval report on data/seed-cases.json
+npm run dev        # frontend dev server (Vite)
+npm run build:web  # frontend -> dist-web/ (what Pages serves)
+npm test           # vitest, 29 tests
+npm run eval       # eval report on data/seed-cases.json
 npm run eval -- path/to/cases.json --game elden-ring
 npm run typecheck
-npm run build   # tsc -> dist/
+npm run build      # core library tsc -> dist/
 ```
+
+## Frontend
+
+Upload (drag-drop or click) a straight-on portrait; MediaPipe Face
+Landmarker detects 468 landmarks locally, the engine translates them,
+and you get all 61 controls grouped as in the creator — value, bar,
+mapped/default badge (defaults explain why), confidence — plus
+copy-as-text, copy-as-JSON, and download. Multiple faces: largest is
+used and the page says so. No face / tiny image / model-load failure
+all produce explicit errors. A synthetic demo face button exercises
+the pipeline without a photo.
+
+**Privacy:** the photo is processed entirely in the browser and never
+uploaded. The only network fetches are the MediaPipe WASM runtime
+(jsDelivr) and model file (Google storage) on first use.
+
+**Known limits:** v0 mapping is uncalibrated (see Status); smiling or
+turned photos skew ratios (the page warns on tilt/asymmetry); depth
+sliders and Bone Structure are defaulted; hair/beard/colors/age are
+manual.
+
+## Deploy (GitHub Pages)
+
+`.github/workflows/deploy.yml` builds and deploys `dist-web/` on every
+push to `main`. One-time setup in the repo: **Settings → Pages →
+Build and deployment → Source: GitHub Actions**. The site then lives
+at https://agiluong.github.io/souls-slider/ .
 
 ## Eval: how good is the translation?
 
@@ -121,7 +156,7 @@ test enforces; update it deliberately when anchors or data change.
 
 ## Roadmap
 
-- [ ] Frontend upload page (MediaPipe in-browser, GitHub Pages)
+- [x] Frontend upload page (MediaPipe in-browser, GitHub Pages)
 - [ ] Portfolio project page linking to the tool
 - [ ] In-game schema/direction verification
 - [ ] Calibration dataset v1 (photo+slider pairs)

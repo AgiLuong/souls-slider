@@ -5,7 +5,9 @@
     "exactOptionalPropertyTypes": true,
     "forceConsistentCasingInFileNames": true,
     "lib": [
-      "ES2022"
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
     ],
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -22,6 +24,8 @@
   },
   "include": [
     "src",
-    "test"
+    "test",
+    "web",
+    "vite.config.ts"
   ]
 }

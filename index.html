@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>souls-slider — photo to Elden Ring face sliders</title>
+    <meta
+      name="description"
+      content="Upload a face photo, get Elden Ring character-creation slider values. Runs entirely in your browser."
+    />
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <h1>souls-slider</h1>
+        <p class="tagline">
+          Face photo in, Elden Ring character-creation sliders out.
+        </p>
+        <p class="privacy">Your photo never leaves your device.</p>
+      </header>
+
+      <section id="uploader">
+        <div id="dropzone" tabindex="0" role="button"
+             aria-label="Upload a face photo">
+          <p class="dz-title">Drop a face photo here</p>
+          <p class="dz-sub">or click to choose — straight-on, well-lit, neutral expression works best</p>
+          <input id="file-input" type="file" accept="image/*" hidden />
+        </div>
+        <button id="demo-btn" type="button" class="ghost">
+          No photo handy? Try the synthetic demo face
+        </button>
+        <p id="status" role="status" aria-live="polite"></p>
+        <p id="error" role="alert" hidden></p>
+      </section>
+
+      <section id="results" hidden>
+        <div id="headline">
+          <div class="stat">
+            <span class="stat-num" id="stat-coverage">–</span>
+            <span class="stat-label">coverage</span>
+          </div>
+          <div class="stat">
+            <span class="stat-num" id="stat-mapped">–</span>
+            <span class="stat-label">sliders mapped from photo</span>
+          </div>
+          <div class="headline-actions">
+            <button id="copy-text" type="button">Copy sliders</button>
+            <button id="copy-json" type="button" class="ghost">Copy JSON</button>
+            <button id="download-text" type="button" class="ghost">Download .txt</button>
+          </div>
+        </div>
+        <p id="warnings" hidden></p>
+
+        <div id="preview-wrap">
+          <canvas id="preview"></canvas>
+          <label class="overlay-toggle">
+            <input type="checkbox" id="overlay-toggle" checked />
+            Show landmarks
+          </label>
+        </div>
+
+        <div id="slider-groups"></div>
+
+        <p class="fineprint">
+          Values marked <span class="badge defaulted">default</span> can't be
+          read from a frontal photo (mostly depth/protrusion) — set those by
+          eye in the creator. Mapping is v0 and still being calibrated;
+          expect a starting point, then tweak jaw, nose, and eye spacing.
+          Hair, beard, colors, and age are yours to pick.
+        </p>
+      </section>
+
+      <footer>
+        <p>
+          Open source on
+          <a href="https://github.com/AgiLuong/souls-slider">GitHub</a>.
+          Face detection runs locally via MediaPipe; only the model file
+          loads from a CDN. Not affiliated with FromSoftware or Bandai Namco.
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="./web/main.ts"></script>
+  </body>
+</html>
