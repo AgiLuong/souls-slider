@@ -1,0 +1,27 @@
+{
+  "name": "souls-slider",
+  "version": "0.1.0",
+  "description": "Photo face -> Souls character-creation slider values. Core translation engine (landmarks -> facial ratios -> calibrated slider mapping), game-agnostic with per-game profiles. Elden Ring is profile #1.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "eval": "tsx src/eval/run.ts"
+  },
+  "keywords": [
+    "elden-ring",
+    "character-creation",
+    "face-landmarks",
+    "mediapipe"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^3.0.0"
+  }
+}
