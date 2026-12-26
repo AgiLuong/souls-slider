@@ -40,43 +40,76 @@ export function headlineStats(result: TranslationResult): HeadlineStats {
   };
 }
 
-/** Plain-text list grouped for reading while standing in the creator. */
-export function formatText(result: TranslationResult, gameName: string): string {
+/** User-tweaked values overriding generated ones, by slider id. */
+export type ValueOverrides = Record<string, number>;
+
+function effectiveValue(
+  s: SliderResult,
+  overrides?: ValueOverrides,
+): { value: number; tweaked: boolean } {
+  const o = overrides?.[s.id];
+  return o !== undefined && o !== s.value
+    ? { value: o, tweaked: true }
+    : { value: s.value, tweaked: false };
+}
+
+/** Plain-text list grouped for reading while standing in the creator.
+ *  Tweaked values (user-adjusted in the preview) export as-is, marked †. */
+export function formatText(
+  result: TranslationResult,
+  gameName: string,
+  overrides?: ValueOverrides,
+): string {
   const stats = headlineStats(result);
+  const tweaked = result.sliders.filter(
+    (s) => effectiveValue(s, overrides).tweaked,
+  ).length;
   const lines: string[] = [
     `${gameName} face sliders (souls-slider)`,
     `${stats.mapped}/${stats.total} mapped from photo (${stats.coveragePct}% coverage); ` +
-      `defaulted values marked * — set those by eye.`,
+      `defaulted values marked * — set those by eye.` +
+      (tweaked ? ` ${tweaked} value(s) tweaked by hand (†).` : ""),
     "",
   ];
   for (const g of groupSliders(result.sliders)) {
     lines.push(g.group);
     for (const s of g.sliders) {
-      const mark = s.status === "defaulted" ? " *" : "";
-      lines.push(`  ${s.name}: ${s.value}${mark}`);
+      const { value, tweaked: t } = effectiveValue(s, overrides);
+      const mark = (s.status === "defaulted" ? " *" : "") + (t ? " †" : "");
+      lines.push(`  ${s.name}: ${value}${mark}`);
     }
     lines.push("");
   }
   return lines.join("\n").trimEnd() + "\n";
 }
 
-/** JSON export: values plus status/confidence/reason per slider. */
-export function formatJson(result: TranslationResult): string {
+/** JSON export: values plus status/confidence/reason per slider.
+ *  Tweaked sliders carry generatedValue + delta for calibration scoring. */
+export function formatJson(
+  result: TranslationResult,
+  overrides?: ValueOverrides,
+): string {
   return (
     JSON.stringify(
       {
         game: result.game,
         coverage: result.coverage,
         warnings: result.warnings,
-        sliders: result.sliders.map((s) => ({
-          id: s.id,
-          name: s.name,
-          group: s.group,
-          value: s.value,
-          status: s.status,
-          confidence: Math.round(s.confidence * 100) / 100,
-          ...(s.reason ? { reason: s.reason } : {}),
-        })),
+        sliders: result.sliders.map((s) => {
+          const { value, tweaked } = effectiveValue(s, overrides);
+          return {
+            id: s.id,
+            name: s.name,
+            group: s.group,
+            value,
+            ...(tweaked
+              ? { generatedValue: s.value, delta: value - s.value }
+              : {}),
+            status: s.status,
+            confidence: Math.round(s.confidence * 100) / 100,
+            ...(s.reason ? { reason: s.reason } : {}),
+          };
+        }),
       },
       null,
       2,

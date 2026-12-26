@@ -1,4 +1,6 @@
 import type { GameProfile, SliderDef, SliderMapping } from "../types.js";
+import { eldenRingPreview } from "./elden-ring-preview.js";
+import { eldenRingFaceGen } from "./elden-ring-facegen.js";
 
 /**
  * Elden Ring profile (profile #1).
@@ -216,4 +218,6 @@ export const eldenRingProfile: GameProfile = {
   schemaSource:
     "PlayableMe gallery faces 3+6 (playableme.com/games/eldenring/faces/{3,6}), " +
     "fetched 2026-12-26, identical schema on both; not yet verified in-game",
+  preview: eldenRingPreview,
+  facegen: eldenRingFaceGen,
 };

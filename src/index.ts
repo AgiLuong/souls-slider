@@ -4,3 +4,6 @@ export * from "./ratios.js";
 export * from "./curve.js";
 export * from "./engine.js";
 export * from "./profiles/index.js";
+export * from "./preview/deform.js";
+export * from "./facegen/parse.js";
+export * from "./facegen/math.js";

@@ -51,6 +51,47 @@
         </div>
         <p id="warnings" hidden></p>
 
+        <div id="face-preview-wrap">
+          <canvas id="face-preview" aria-label="Approximate 3D preview of the generated face"></canvas>
+          <div class="face-preview-bar">
+            <span class="face-preview-note" id="preview-mode-note">
+              Approximate preview on a generic base face — not a game render.
+              Drag to rotate. Tweak any slider below and watch it update.
+            </span>
+            <span class="face-preview-actions">
+              <span id="tweak-count" hidden></span>
+              <button id="reset-sliders" type="button" class="ghost" hidden>
+                Reset to generated
+              </button>
+              <button id="reset-view" type="button" class="ghost">
+                Reset view
+              </button>
+            </span>
+          </div>
+        </div>
+
+        <details id="facegen-box">
+          <summary>Exact preview with your own game files (FaceGen .TRI/.EGM/.CTL)</summary>
+          <p class="facegen-copy">
+            The character creator runs on FaceGen middleware. If you extract
+            the face model files (<code>.tri</code>, <code>.egm</code>,
+            <code>si.ctl</code>) from your own copy of the game with modding
+            tools (e.g. Smithbox/UXM), drop them here and the preview switches
+            to the game's exact geometry. We don't provide these files.
+            They're parsed in your browser and never uploaded.
+          </p>
+          <div id="facegen-dropzone" tabindex="0" role="button"
+               aria-label="Load FaceGen game files">
+            Drop .tri + .egm + .ctl here, or click to choose
+            <input id="facegen-input" type="file" multiple hidden
+                   accept=".tri,.egm,.ctl" />
+          </div>
+          <p id="facegen-status" role="status" aria-live="polite"></p>
+          <button id="facegen-clear" type="button" class="ghost" hidden>
+            Back to approximate preview
+          </button>
+        </details>
+
         <div id="preview-wrap">
           <canvas id="preview"></canvas>
           <label class="overlay-toggle">

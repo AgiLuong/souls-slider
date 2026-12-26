@@ -37,6 +37,10 @@ harness with ground-truth cases.
   (photo never leaves the device; only the WASM runtime + model load
   from CDN on first use), drag-drop upload → grouped slider list with
   copy/download. Deploys to GitHub Pages via Actions (see Deploy).
+- ✅ 3D preview, two modes: approximate (generic base face deformed by
+  slider values) and exact FaceGen geometry from user-supplied game
+  files. Sliders are tweakable live with generated-vs-tweaked deltas —
+  the calibration scoring surface. See Preview / FaceGen mode.
 
 ## Architecture
 
@@ -67,6 +71,13 @@ ratios ──src/engine.ts + profile curves──▶ slider values + confidence
   `web/format.ts` is pure grouping/copy formatting (unit-tested);
   `web/main.ts` is DOM wiring. Vite `base: './'` so the build works
   under the Pages project subpath `/souls-slider/`.
+- `src/preview/` — approximate-preview deformation engine (pure math):
+  a profile's `PreviewSpec` declares per-slider deformation ops over the
+  shared base mesh; renderer (`web/preview.ts`, Three.js) is
+  game-agnostic.
+- `src/facegen/` — exact-preview parsers (.TRI/.EGM/.CTL) + FaceGen
+  coefficient math, game-agnostic; per-game control table lives in the
+  profile (`FaceGenSpec`).
 
 Each slider result carries value, confidence, mapped/defaulted status,
 the driving ratio, and whether the input clamped outside the calibrated
@@ -78,7 +89,7 @@ range. Defaulted sliders always say why.
 npm install
 npm run dev        # frontend dev server (Vite)
 npm run build:web  # frontend -> dist-web/ (what Pages serves)
-npm test           # vitest, 29 tests
+npm test           # vitest, 52 tests
 npm run eval       # eval report on data/seed-cases.json
 npm run eval -- path/to/cases.json --game elden-ring
 npm run typecheck
@@ -111,6 +122,83 @@ manual.
 push to `main`. One-time setup in the repo: **Settings → Pages →
 Build and deployment → Source: GitHub Actions**. The site then lives
 at https://agiluong.github.io/souls-slider/ .
+
+## Preview (what it looks like in-game, approximately)
+
+After a photo (or the synthetic demo), the page renders a 3D face from
+the slider values. Every slider row is tweakable (range + number input);
+the preview updates live, tweaked values show their delta from the
+generated value, "Reset to generated" restores them, and copy/download
+export the tweaked set (marked † in text; JSON carries
+`generatedValue` + `delta`). This is the calibration scoring surface:
+generate → look → tweak until it resembles → export the deltas.
+
+**Approximate mode (default).** Base mesh is MediaPipe's canonical face
+model (468 vertices, vertex i = landmark i) from
+[google-ai-edge/mediapipe](https://github.com/google-ai-edge/mediapipe)
+`mediapipe/modules/face_geometry/data/canonical_face_model.obj`,
+Apache License 2.0 — a generic statistical face, not a game asset. Each
+game profile declares how its sliders deform that mesh
+(`src/profiles/elden-ring-preview.ts`: 59/61 Elden Ring sliders move the
+preview; Bone Structure picker and Facial Aesthetic don't). Ops are
+region-anchored (landmark groups, Gaussian falloff) shift/spread/scale;
+neutral slider = no deformation. Directions/magnitudes are authored
+approximations from slider names, **not measured from the game** — same
+verification status as the mapping curves. Adding a game = profile
+module with its own deformation map; engine/renderer unchanged (proven
+by a throwaway-profile test).
+
+## FaceGen mode (exact geometry, bring your own game files)
+
+FromSoftware's creator runs on FaceGen middleware: face = mean mesh
+(.TRI) + 50 symmetric principal-component modes (.EGM) driven by
+controls (.CTL). We can't ship those assets, so exact mode is
+bring-your-own: extract `.tri` / `.egm` / `si.ctl` from your own copy
+of the game with modding tools (e.g. Smithbox/UXM), drop them on the
+page (any order; detected by magic bytes), and the preview switches to
+the game's exact geometry, labeled as such. Files are parsed entirely
+in your browser and never uploaded. We don't provide the files or
+extraction instructions beyond naming the tools.
+
+Implementation (`src/facegen/`, game-agnostic; Elden Ring control table
+in `src/profiles/elden-ring-facegen.ts`):
+
+- Parsers for .TRI (FRTRI003), .EGM (FREGM002), .CTL (FRCTL001) per the
+  FaceGen SDK manual's file-format spec (little-endian, "unsigned long"
+  as uint32). Magic/count/size validation with loud, specific errors —
+  packed/compressed or mismatched files are rejected with diagnostics
+  rather than rendered as garbage. Cross-file checks: EGM vertex count
+  vs TRI V+K, CTL basis sizes vs EGM modes, geometry basis versions.
+- Math: coefficients s (50 symmetric modes; asymmetric ignored, as in
+  the creator), v = mean + Σ s_j·delta_j. Linear controls
+  q_i = c_i·s, s' = s + (q_i' − q_i)·c_i; age/gender set jointly via
+  the 2×2 covariance inverse (no mutual interference); caricature
+  (Form Emphasis) rescales deviation from the race mean excluding the
+  age/gender subspace. GUI 0–255 maps to per-slider internal ranges
+  (some reversed, e.g. Nose Size 10..−10), applied in the game's
+  sequence order, coefficients clipped to the game's range.
+- Control table (slider → control id + internal range + sequence)
+  from the [FaceSouls](https://github.com/lexlayer93/FaceSouls)
+  project's Elden Ring menu data and its wiki's FaceGen fundamentals
+  summary. Sequence entries 121/126 have no menu slider in our schema
+  (likely Bone Structure internals) and are skipped.
+
+**Verification status:** parsers + math are unit-tested exactly against
+synthetic .TRI/.EGM/.CTL fixtures built byte-by-byte from the spec
+(known geometry; parse, reconstruct, slider round-trips, age/gender
+joint solve, caricature). The full UI path (drop files → exact mesh →
+tweak sliders) was verified live with a synthetic 50-mode file set.
+**Not yet verified against real Elden Ring files** — first real test is
+dropping actual extracted files in; if a layout detail differs (e.g.
+label string termination, newer CTL trailing densities, mesh axis
+conventions), the parsers are built to say exactly where they choked.
+Skin texture (.EGT), hair, and Bone Structure template selection are
+not rendered; exact mode is geometry only, uniform skin material.
+
+Legal: this project ships no FromSoftware/FaceGen assets and no game
+data. Exact mode only reads files the user supplies from their own
+copy, locally. Not affiliated with FromSoftware, Bandai Namco, or
+Singular Inversions (FaceGen).
 
 ## Eval: how good is the translation?
 
@@ -160,7 +248,9 @@ test enforces; update it deliberately when anchors or data change.
 - [ ] Portfolio project page linking to the tool
 - [ ] In-game schema/direction verification
 - [ ] Calibration dataset v1 (photo+slider pairs)
-- [ ] DS3 / Bloodborne profiles
+- [x] 3D preview (approximate + exact FaceGen BYO-files mode)
+- [ ] Verify FaceGen mode against real extracted Elden Ring files
+- [ ] DS3 / Bloodborne profiles (mapping + preview deformation + FaceGen table)
 - [ ] Phase-2 optimization loop
 
 ## License

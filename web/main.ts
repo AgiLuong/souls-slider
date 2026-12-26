@@ -8,7 +8,11 @@ import {
   formatText,
   groupSliders,
   headlineStats,
+  type ValueOverrides,
 } from "./format.js";
+import { FacePreview } from "./preview.js";
+import { sniffFaceGenFile, type FaceGenFileKind } from "../src/facegen/parse.js";
+import { createFaceGenModel } from "../src/facegen/math.js";
 import { FaceDetectionError, mediaPipeExtractor } from "./mediapipe.js";
 
 const GAME_ID = "elden-ring";
@@ -27,6 +31,54 @@ const overlayToggle = $<HTMLInputElement>("overlay-toggle");
 let currentResult: TranslationResult | null = null;
 let currentImage: HTMLImageElement | null = null;
 let currentLandmarks: LandmarkSet | null = null;
+/** Values as generated from the photo, and user tweaks on top. */
+let generatedValues: Record<string, number> = {};
+let tweaks: ValueOverrides = {};
+let facePreview: FacePreview | null = null;
+const rowControls = new Map<
+  string,
+  { range: HTMLInputElement; num: HTMLInputElement; delta: HTMLElement }
+>();
+
+function currentValues(): Record<string, number> {
+  return { ...generatedValues, ...tweaks };
+}
+
+function refreshTweakUi() {
+  const n = Object.keys(tweaks).length;
+  const count = $("tweak-count");
+  count.hidden = n === 0;
+  count.textContent = n ? `${n} tweaked` : "";
+  ($("reset-sliders") as HTMLButtonElement).hidden = n === 0;
+}
+
+function applyTweak(id: string, value: number) {
+  if (value === generatedValues[id]) delete tweaks[id];
+  else tweaks[id] = value;
+  const controls = rowControls.get(id);
+  if (controls) {
+    controls.range.value = String(value);
+    controls.num.value = String(value);
+    const d = value - (generatedValues[id] ?? value);
+    controls.delta.hidden = d === 0;
+    controls.delta.textContent = d > 0 ? `+${d}` : String(d);
+    controls.delta.title = `generated: ${generatedValues[id]}`;
+  }
+  refreshTweakUi();
+  facePreview?.update(currentValues());
+}
+
+function ensurePreview() {
+  if (!facePreview) {
+    facePreview = new FacePreview(
+      $<HTMLCanvasElement>("face-preview"),
+      getProfile(GAME_ID),
+    );
+    window.addEventListener("resize", () => facePreview?.resize());
+  }
+  facePreview.resize();
+  facePreview.update(currentValues());
+}
 
 function setStatus(msg: string) {
   statusEl.textContent = msg;
@@ -85,7 +137,13 @@ function showResult(landmarks: LandmarkSet, note = "") {
   currentLandmarks = landmarks;
   const profile = getProfile(GAME_ID);
   currentResult = translate(landmarks, profile);
+  generatedValues = Object.fromEntries(
+    currentResult.sliders.map((s) => [s.id, s.value]),
+  );
+  tweaks = {};
   renderResult(currentResult, profile.name, note);
+  ensurePreview();
+  refreshTweakUi();
   drawPreview();
 }
 
@@ -120,16 +178,38 @@ function renderResult(
       name.className = "slider-name";
       name.textContent = s.name;
 
-      const bar = document.createElement("span");
-      bar.className = "bar";
-      const fill = document.createElement("span");
-      fill.className = `bar-fill ${s.status}`;
-      fill.style.width = `${(s.value / 255) * 100}%`;
-      bar.append(fill);
+      const range = document.createElement("input");
+      range.type = "range";
+      range.className = `slider-range ${s.status}`;
+      range.min = "0";
+      range.max = "255";
+      range.step = "1";
+      range.value = String(s.value);
+      range.setAttribute("aria-label", `${s.name} value`);
 
-      const value = document.createElement("span");
-      value.className = "slider-value";
-      value.textContent = String(s.value);
+      const valueWrap = document.createElement("span");
+      valueWrap.className = "slider-value-wrap";
+      const num = document.createElement("input");
+      num.type = "number";
+      num.className = "slider-num";
+      num.min = "0";
+      num.max = "255";
+      num.step = "1";
+      num.value = String(s.value);
+      num.setAttribute("aria-label", `${s.name} value (number)`);
+      const delta = document.createElement("span");
+      delta.className = "slider-delta";
+      delta.hidden = true;
+      valueWrap.append(num, delta);
+      rowControls.set(s.id, { range, num, delta });
+
+      range.addEventListener("input", () =>
+        applyTweak(s.id, Number(range.value)),
+      );
+      num.addEventListener("change", () => {
+        const v = Math.max(0, Math.min(255, Math.round(Number(num.value) || 0)));
+        applyTweak(s.id, v);
+      });
 
       const badge = document.createElement("span");
       badge.className = `badge ${s.status}`;
@@ -142,7 +222,7 @@ function renderResult(
       conf.textContent = label;
       conf.title = `confidence ${Math.round(s.confidence * 100)}%`;
 
-      row.append(name, bar, value, badge, conf);
+      row.append(name, range, valueWrap, badge, conf);
       if (s.status === "defaulted" && s.reason) {
         const reason = document.createElement("span");
         reason.className = "reason";
@@ -249,18 +329,141 @@ overlayToggle.addEventListener("change", drawPreview);
 $("copy-text").addEventListener("click", (e) => {
   if (currentResult)
     void copyText(
-      formatText(currentResult, getProfile(GAME_ID).name),
+      formatText(currentResult, getProfile(GAME_ID).name, tweaks),
       e.currentTarget as HTMLButtonElement,
     );
 });
 $("copy-json").addEventListener("click", (e) => {
   if (currentResult)
-    void copyText(formatJson(currentResult), e.currentTarget as HTMLButtonElement);
+    void copyText(formatJson(currentResult, tweaks), e.currentTarget as HTMLButtonElement);
 });
 $("download-text").addEventListener("click", () => {
   if (currentResult)
     download(
       "elden-ring-sliders.txt",
-      formatText(currentResult, getProfile(GAME_ID).name),
+      formatText(currentResult, getProfile(GAME_ID).name, tweaks),
     );
 });
+
+$("reset-sliders").addEventListener("click", () => {
+  for (const id of Object.keys(tweaks)) applyTweak(id, generatedValues[id]!);
+});
+$("reset-view").addEventListener("click", () => facePreview?.resetView());
+
+// --- FaceGen exact-preview file loading ---------------------------------
+
+const facegenBuffers: Partial<Record<FaceGenFileKind, ArrayBuffer>> = {};
+const facegenNames: Partial<Record<FaceGenFileKind, string>> = {};
+
+function setFacegenStatus(msg: string) {
+  $("facegen-status").textContent = msg;
+}
+
+async function handleFacegenFiles(files: FileList | File[]) {
+  setError(null);
+  for (const file of Array.from(files)) {
+    const buf = await file.arrayBuffer();
+    const kind = sniffFaceGenFile(buf);
+    if (!kind) {
+      setFacegenStatus(
+        `${file.name}: not a FaceGen .TRI/.EGM/.CTL file (bad magic — ` +
+          `still packed/compressed?). Skipped.`,
+      );
+      continue;
+    }
+    facegenBuffers[kind] = buf;
+    facegenNames[kind] = file.name;
+  }
+  const have = (["tri", "egm", "ctl"] as const).filter(
+    (k) => facegenBuffers[k],
+  );
+  if (have.length < 3) {
+    setFacegenStatus(
+      `Loaded ${have.map((k) => facegenNames[k]).join(", ") || "nothing"} — ` +
+        `still need: ${(["tri", "egm", "ctl"] as const)
+          .filter((k) => !facegenBuffers[k])
+          .map((k) => "." + k)
+          .join(", ")}`,
+    );
+    return;
+  }
+  try {
+    ensurePreview();
+    const model = createFaceGenModel(getProfile(GAME_ID), {
+      tri: facegenBuffers.tri!,
+      egm: facegenBuffers.egm!,
+      ctl: facegenBuffers.ctl!,
+    });
+    facePreview!.setFaceGenModel(model);
+    facePreview!.update(currentValues());
+    $("preview-mode-note").textContent =
+      "Exact geometry from your game files (FaceGen). Drag to rotate. " +
+      "Tweak any slider below and watch it update.";
+    setFacegenStatus(
+      `Exact mode on: ${model.vertexCount} vertices, ` +
+        `${model.egm.symModes} symmetric modes, ` +
+        `${model.ctl.shapeControls.length} shape controls. ` +
+        `Files stayed on your device.`,
+    );
+    ($("facegen-clear") as HTMLButtonElement).hidden = false;
+  } catch (err) {
+    setFacegenStatus(
+      `Couldn't load those files: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+const fgDrop = $("facegen-dropzone");
+const fgInput = $<HTMLInputElement>("facegen-input");
+fgDrop.addEventListener("click", () => fgInput.click());
+fgDrop.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    fgInput.click();
+  }
+});
+fgInput.addEventListener("change", () => {
+  if (fgInput.files?.length) void handleFacegenFiles(fgInput.files);
+  fgInput.value = "";
+});
+for (const evt of ["dragenter", "dragover"]) {
+  fgDrop.addEventListener(evt, (e) => {
+    e.preventDefault();
+    fgDrop.classList.add("dragging");
+  });
+}
+for (const evt of ["dragleave", "drop"]) {
+  fgDrop.addEventListener(evt, (e) => {
+    e.preventDefault();
+    fgDrop.classList.remove("dragging");
+  });
+}
+fgDrop.addEventListener("drop", (e) => {
+  if (e.dataTransfer?.files.length)
+    void handleFacegenFiles(e.dataTransfer.files);
+});
+$("facegen-clear").addEventListener("click", () => {
+  facePreview?.setFaceGenModel(null);
+  facePreview?.update(currentValues());
+  for (const k of Object.keys(facegenBuffers) as FaceGenFileKind[]) {
+    delete facegenBuffers[k];
+    delete facegenNames[k];
+  }
+  $("preview-mode-note").textContent =
+    "Approximate preview on a generic base face — not a game render. " +
+    "Drag to rotate. Tweak any slider below and watch it update.";
+  setFacegenStatus("");
+  ($("facegen-clear") as HTMLButtonElement).hidden = true;
+});
+
+// Console/testing hook (also handy for calibration scoring sessions).
+(window as unknown as { __soulsSlider: unknown }).__soulsSlider = {
+  applyTweak,
+  setValues(values: Record<string, number>) {
+    for (const [id, v] of Object.entries(values)) applyTweak(id, v);
+  },
+  currentValues,
+  generated: () => ({ ...generatedValues }),
+  tweaks: () => ({ ...tweaks }),
+  exactMode: () => facePreview?.exactMode ?? false,
+};
